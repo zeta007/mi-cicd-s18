@@ -1,0 +1,46 @@
+diff --git a/app.py b/app.py
+index a69f68c..feb46fa 100644
+--- a/app.py
++++ b/app.py
+@@ -37,6 +37,10 @@ class Clasificacion(BaseModel):
+     respuesta: str = Field(min_length=1, max_length=500)
+ 
+ 
++# Plazo de atención en horas según la prioridad: hay uno para cada prioridad posible.
++SLA_HORAS = {"alta": 4, "media": 24, "baja": 72}
++
++
+ class ErrorProveedor(Exception):
+     """El proveedor falló. Solo guarda un código público, nunca el cuerpo remoto."""
+ 
+@@ -285,6 +289,7 @@ def crear_app(proveedor: Proveedor | None = None) -> FastAPI:
+             "version": version,
+             "request_id": request.state.request_id,
+             "resultado": resultado.model_dump(),
++            "sla_horas": SLA_HORAS[resultado.prioridad],
+         }
+ 
+     return app
+diff --git a/tests/test_api.py b/tests/test_api.py
+index 0b5188e..e78cd39 100644
+--- a/tests/test_api.py
++++ b/tests/test_api.py
+@@ -79,6 +79,18 @@ def test_respuesta_valida():
+     assert doble.llamadas == 1
+ 
+ 
++@pytest.mark.parametrize(("prioridad", "horas"), [("alta", 4), ("media", 24), ("baja", 72)])
++def test_cada_prioridad_tiene_su_plazo_de_atencion(prioridad, horas):
++    class DobleConPrioridad(DobleCorrecto):
++        async def clasificar(self, texto: str) -> Clasificacion:
++            return Clasificacion(categoria="consulta", prioridad=prioridad, respuesta="Ok.")
++
++    with TestClient(crear_app(DobleConPrioridad())) as cliente:
++        respuesta = cliente.post("/clasificar", json={"texto": "Tengo una duda"})
++    assert respuesta.status_code == 200
++    assert respuesta.json()["sla_horas"] == horas
++
++
+ # ------------------------------------------------- caso 2: entrada inválida
+ @pytest.mark.parametrize(
+     "cuerpo",
